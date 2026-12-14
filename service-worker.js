@@ -16,7 +16,7 @@
  * Bump CACHE when shipping changes so old caches are cleaned on activate.
  */
 
-const CACHE = "spotterai-v92";
+const CACHE = "spotterai-v93";
 // Explicit local module graph rooted at every <script type="module"> in index.html.
 // test/service-worker-behavior.test.js derives the graph independently so a new
 // boot import cannot be shipped without being added here.
@@ -67,6 +67,7 @@ const BOOT_MODULES = [
   "lib/sentry.js",
   "lib/telemetry-schema.js",
   "library-ui.js",
+  "logging-defaults.js",
   "measurements.js",
   "movement-cues.js",
   "nutrition-adjust.js",

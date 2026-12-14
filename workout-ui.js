@@ -11,6 +11,7 @@
  * re-rendering, so inputs never lose focus; structural changes re-render.
  */
 
+import { fillSetFromHints, hintsFor, livePRs, restOfferEligible, stepWeight } from "./logging-defaults.js";
 import { addCustomExercise, addRoutine, addWorkout, deriveStats, getCustomExercises, getLoggedExerciseNames, getPainReports, getRoutines, getState, lastSetFor, removeEntry, removeRoutine, setHasWork, setsOf, setUnit, subscribe, suggestProgression, updateCustomExercise, updateWorkout,
   BACKFILL_MAX_DAYS,
   dateDaysAgo,
@@ -123,6 +124,31 @@ function switchUnit(next) {
     saveDraft();
   }
   renderUnitBtn();
+}
+
+/** Put the PR tag on exactly the rows that are one now. Undoing or editing a
+ *  set can move the record to a different row, so every row of the block is
+ *  reset, not just the one that was tapped. */
+function syncPRMarks(block, ei, marks) {
+  block.querySelectorAll(".set-row").forEach((row) => {
+    const on = marks.has(`${ei}:${row.dataset.set}`);
+    row.classList.toggle("is-pr", on);
+    const cell = row.querySelector(".set-n");
+    const tag = cell?.querySelector(".set-pr");
+    if (on && cell && !tag) cell.insertAdjacentHTML("beforeend", '<span class="set-pr">PR</span>');
+    else if (!on && tag) tag.remove();
+  });
+}
+
+/** The moment itself: a short buzz where the device allows one, and a toast.
+ *  No confetti, no sound. The row tag is what stays. */
+function prMoment(name, weight) {
+  try {
+    navigator.vibrate?.(60);
+  } catch {
+    /* ignore */
+  }
+  toast(`<strong>New PR</strong> · ${esc(name)} ${esc(weight)}${esc(unit())}`);
 }
 
 // ----------------------------------------------------------------------------
@@ -640,6 +666,7 @@ async function enrichExercise(name) {
 function renderSession() {
   if (!session) return;
   const u = unit();
+  const prMarks = livePRs(session.exercises, deriveStats().prs || {});
   el.exercises.innerHTML = session.exercises
     .map((ex, ei) => {
       const cardio = ex.cardio || isCardio(ex.name);
@@ -662,10 +689,12 @@ function renderSession() {
             : timed
             ? `<td><input class="input set-in" data-f="weight" type="number" inputmode="decimal" value="${esc(s.weight ?? "")}" placeholder="${esc(prevSet?.weight ?? "")}" aria-label="Set ${si + 1} added weight in ${u}, leave blank for bodyweight" /></td>
                <td><input class="input set-in" data-f="durationSec" type="number" inputmode="numeric" value="${esc(s.durationSec ?? "")}" placeholder="${esc(prevSet?.durationSec ?? "30")}" aria-label="Set ${si + 1} hold in seconds" /></td>`
-            : `<td><input class="input set-in" data-f="weight" type="number" inputmode="decimal" value="${esc(s.weight ?? "")}" placeholder="${esc(sug?.weight ?? prevSet?.weight ?? "")}" aria-label="Set ${si + 1} weight in ${u}" /></td>
+            : `<td><input class="input set-in" data-f="weight" type="number" inputmode="decimal" value="${esc(s.weight ?? "")}" placeholder="${esc(sug?.weight ?? prevSet?.weight ?? "")}" aria-label="Set ${si + 1} weight in ${u}" />
+                <div class="set-step"><button type="button" class="set-step__btn" data-act="step-weight" data-dir="-1" aria-label="Set ${si + 1} weight down">-</button><button type="button" class="set-step__btn" data-act="step-weight" data-dir="1" aria-label="Set ${si + 1} weight up">+</button></div></td>
                <td><input class="input set-in" data-f="reps" type="number" inputmode="numeric" value="${esc(s.reps ?? "")}" placeholder="${esc(prevSet?.reps ?? "")}" aria-label="Set ${si + 1} reps" /></td>`;
-          return `<tr class="set-row ${s.done ? "is-done" : ""}" data-set="${si}">
-            <td class="set-n">${si + 1}</td>
+          const isPR = prMarks.has(`${ei}:${si}`);
+          return `<tr class="set-row ${s.done ? "is-done" : ""}${isPR ? " is-pr" : ""}" data-set="${si}">
+            <td class="set-n">${si + 1}${isPR ? '<span class="set-pr">PR</span>' : ""}</td>
             <td class="set-prev">${cardio ? "–" : prevCell}</td>
             ${cells}
             <td class="set-ctl">
@@ -719,7 +748,7 @@ function renderRestOffer() {
   }
   const cap = restAlertCapability();
   const offerable = cap === "needs-permission" || cap === "needs-install";
-  const show = !dismissed && !restAlertsEnabled() && offerable;
+  const show = !dismissed && !restAlertsEnabled() && offerable && restOfferEligible(getState().workouts?.length);
   const was = el.restOffer.hidden;
   el.restOffer.hidden = !show;
   // Showing this makes the fixed session bar taller, and the chat FAB is
@@ -1152,10 +1181,36 @@ function init() {
       renderSession();
       saveDraft();
     } else if (act === "toggle-done") {
-      const si = Number(e.target.closest(".set-row").dataset.set);
+      const rowEl = e.target.closest(".set-row");
+      const si = Number(rowEl.dataset.set);
+      const priorBest = deriveStats().prs || {};
+      const prBefore = livePRs(session.exercises, priorBest);
       ex.sets[si].done = !ex.sets[si].done;
-      e.target.closest(".set-row").classList.toggle("is-done", ex.sets[si].done);
-      if (ex.sets[si].done) startRest(); // auto rest between sets
+      rowEl.classList.toggle("is-done", ex.sets[si].done);
+      if (ex.sets[si].done) {
+        // A grey placeholder is not a value. Save what the row shows, so one
+        // tap logs the set. Typed values are never replaced.
+        const sug = !ex.cardio && ex.suggest && ex.suggest.weight ? ex.suggest : null;
+        const { set, filled } = fillSetFromHints(ex.sets[si], hintsFor({ suggest: sug, prevSet: ex.prev?.sets?.[si] }));
+        for (const f of filled) {
+          ex.sets[si][f] = set[f];
+          const box = rowEl.querySelector(`[data-f="${f}"]`);
+          if (box) box.value = set[f];
+        }
+        startRest(); // auto rest between sets
+      }
+      const prAfter = livePRs(session.exercises, priorBest);
+      syncPRMarks(block, ei, prAfter);
+      if (prAfter.has(`${ei}:${si}`) && !prBefore.has(`${ei}:${si}`)) prMoment(ex.name, ex.sets[si].weight);
+      saveDraft();
+    } else if (act === "step-weight") {
+      const btn = e.target.closest("[data-act]");
+      const rowEl = btn.closest(".set-row");
+      const si = Number(rowEl.dataset.set);
+      const box = rowEl.querySelector('[data-f="weight"]');
+      const next = stepWeight(box.value, box.placeholder, Number(btn.dataset.dir), unit());
+      box.value = next;
+      ex.sets[si].weight = next;
       saveDraft();
     }
   });
