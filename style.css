@@ -5502,6 +5502,33 @@ table {
   text-align: center;
 }
 .set-ctl { width: 4.2rem; white-space: nowrap; }
+.set-pr {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--success);
+}
+.set-row.is-pr > td { background: var(--success-soft); }
+.set-step { display: flex; gap: var(--space-1); margin: var(--space-1) auto 0; max-width: 5rem; }
+.set-step__btn {
+  flex: 1;
+  min-height: 1.75rem;
+  font-size: var(--fs-micro);
+  line-height: 1;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.set-step__btn:hover { color: var(--text); border-color: var(--text-muted); }
+/* Touch screens: a stepper you cannot hit mid-set is worse than no stepper. */
+@media (pointer: coarse) {
+  .set-step { max-width: none; width: calc(100% + var(--space-3)); margin-inline: calc(-1 * var(--space-3) / 2); }
+  .set-step__btn { min-height: 2.75rem; font-size: var(--fs-body); }
+}
 .set-done {
   width: 28px;
   height: 30px;
@@ -7081,6 +7108,8 @@ body.session-live .session-bar .rest-timer__bar {
 .session-bar__finish { flex: none; }
 /* Desktop: same collision, same fix (the mobile offsets override below). */
 body.session-live #chat-fab { bottom: calc(max(var(--space-5), env(safe-area-inset-bottom, 0px)) + var(--session-bar-h)); }
+/* Toasts lift over the session bar too, or the PR toast lands on Rest/Finish. */
+body.session-live .toast-root { bottom: calc(max(var(--space-5), env(safe-area-inset-bottom, 0px)) + var(--session-bar-h)); }
 
 /* Clear the desktop icon rail. Matches F1's own breakpoint and column width, so
    the two cannot drift apart. */
@@ -7102,6 +7131,8 @@ body.session-live #chat-fab { bottom: calc(max(var(--space-5), env(safe-area-ins
      two round-ish controls in the same corner, the destructive-feeling one
      drawn on top of the one you actually need. */
   body.session-live #chat-fab { bottom: calc(78px + var(--session-bar-h) + env(safe-area-inset-bottom, 0px)); }
+  /* Above the chat button as well as the bar and tab bar: same corner, same fix. */
+  body.session-live .toast-root { bottom: calc(78px + var(--session-bar-h) + var(--space-8) + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* At 320px the running state (+15s, Skip, Finish) wrapped Finish onto a second
