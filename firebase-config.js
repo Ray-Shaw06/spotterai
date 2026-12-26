@@ -16,7 +16,7 @@
 
 export const firebaseConfig = {
   apiKey: "AIzaSyBPWVAO-rqb18BD7vM8wK5mMT31ZnCJZfU",
-  authDomain: "spotterai-c02c6.firebaseapp.com",
+  authDomain: "spotterai.xyz",
   projectId: "spotterai-c02c6",
   appId: "1:254561575776:web:641fc68013f30c05607405",
 };
