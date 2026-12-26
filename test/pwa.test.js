@@ -147,7 +147,7 @@ test("production UI never points users back to the legacy red icons", () => {
 
 test("the platform config sets the baseline security headers on every route", () => {
   const cfg = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8"));
-  const rule = (cfg.headers || []).find((h) => h.source === "/(.*)");
+  const rule = (cfg.headers || []).find((h) => h.source === "/((?!__/).*)");
   assert.ok(rule, "expected a catch-all header rule");
   const set = Object.fromEntries(rule.headers.map((h) => [h.key, h.value]));
 
