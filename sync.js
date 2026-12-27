@@ -215,6 +215,10 @@ export async function signInWithGoogle() {
     // user in with nothing watching for it.
     await attachAuthListener();
     const { auth, A } = await ensureFirebase();
+    // ?signin=redirect forces the full-page flow, for browsers whose pop-ups
+    // can't post back to the opener (automation, some in-app webviews).
+    if (new URLSearchParams(globalThis.location?.search || "").get("signin") === "redirect")
+      return await A.signInWithRedirect(auth, new A.GoogleAuthProvider());
     await A.signInWithPopup(auth, new A.GoogleAuthProvider());
   } catch (e) {
     // A blocked popup is recoverable — fall back to a full-page redirect.
