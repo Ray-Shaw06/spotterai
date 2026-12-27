@@ -62,6 +62,34 @@ export function setPlan(plan, inputs) {
   window.dispatchEvent(new CustomEvent("spotter:plan", { detail: { plan: store.plan, inputs: store.inputs } }));
 }
 
+let applyingRemotePlan = false;
+
+/** True while a plan pulled from the cloud is being applied, so sync doesn't echo it back. */
+export function isApplyingRemotePlan() {
+  return applyingRemotePlan;
+}
+
+/**
+ * Apply a plan that came from another device. Keeps that device's `updatedAt`
+ * rather than stamping now, so newest-edit-wins stays honest across devices.
+ */
+export function applyRemotePlan(plan, inputs, updatedAt) {
+  applyingRemotePlan = true;
+  try {
+    store.plan = plan || null;
+    store.inputs = inputs || null;
+    try {
+      if (store.plan) localStorage.setItem(planKey(), JSON.stringify({ plan: store.plan, inputs: store.inputs, updatedAt: Number(updatedAt) || Date.now() }));
+      else localStorage.removeItem(planKey());
+    } catch {
+      /* storage full / disabled */
+    }
+    window.dispatchEvent(new CustomEvent("spotter:plan", { detail: { plan: store.plan, inputs: store.inputs } }));
+  } finally {
+    applyingRemotePlan = false;
+  }
+}
+
 // Switching profiles swaps in that profile's stored plan, and tells listeners
 // (app.js re-renders, chat/workout refresh).
 window.addEventListener("spotter:profile", () => {

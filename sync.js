@@ -65,6 +65,7 @@ import {
   DATED_RECORD_KINDS,
 } from "./tracker-store.js";
 import { upsertProfile, signOut as profileSignOut } from "./profile-store.js";
+import { store as planStore, planUpdatedAt, applyRemotePlan, isApplyingRemotePlan } from "./store.js";
 import { hasPersistedSession } from "./auth-session-probe.js";
 
 export { SYNC_CONFIGURED };
@@ -91,6 +92,11 @@ let pushTimer = null;
 // without the tracker store needing to know sync exists.
 let shadow = new Map();
 let shadowMeta = "";
+
+// The training plan lives in store.js (localStorage), outside the tracker
+// state, so it syncs on its own: users/<uid>.plan = { json, updatedAt }, newest
+// edit wins. Stored as a JSON string because Firestore rejects nested arrays.
+let planCloudAt = 0;
 
 function emit(status, extra = {}) {
   window.dispatchEvent(new CustomEvent("spotter:sync", { detail: { status, user: currentUser, ...extra } }));
@@ -272,8 +278,10 @@ async function onSignedIn(user) {
     // is missing (first sign-in, or records made offline while signed out).
     resetShadow();
     await pushChanges(user.uid);
+    await reconcilePlan(user.uid);
 
     window.addEventListener("spotter:tracker", schedulePush);
+    window.addEventListener("spotter:plan", schedulePlanPush);
     emit("synced");
   } catch (e) {
     emit("error", { error: e?.message || "Couldn't sync with the cloud." });
@@ -295,6 +303,9 @@ function onSignedOut() {
   shadow = new Map();
   shadowMeta = "";
   window.removeEventListener("spotter:tracker", schedulePush);
+  window.removeEventListener("spotter:plan", schedulePlanPush);
+  clearTimeout(planTimer);
+  planCloudAt = 0;
   if (wasSignedIn) profileSignOut(); // back to local Guest profile
   emit("signed-out");
 }
@@ -400,6 +411,7 @@ async function subscribe(uid) {
         if (!snap.exists() || snap.metadata.hasPendingWrites) return;
         const meta = snap.data()?.meta;
         if (meta && mergeRemoteMeta(meta)) shadowMeta = JSON.stringify(metaSnapshot());
+        applyCloudPlan(snap.data()?.plan);
       },
       (e) => emit("error", { error: readError(e, "settings") })
     )
@@ -505,6 +517,61 @@ async function commitInChunks(ops) {
     }
     await batch.commit();
   }
+}
+
+// ----------------------------------------------------------------------------
+// Plan sync (newest edit wins)
+// ----------------------------------------------------------------------------
+let planTimer = null;
+
+/** Take the cloud's plan when it is newer than this device's. Returns true if applied. */
+export function applyCloudPlan(remote) {
+  if (!remote || typeof remote.json !== "string") return false;
+  const at = Number(remote.updatedAt) || 0;
+  if (at > planCloudAt) planCloudAt = at;
+  if (at <= planUpdatedAt()) return false;
+  let parsed;
+  try {
+    parsed = JSON.parse(remote.json);
+  } catch {
+    return false;
+  }
+  if (!parsed || typeof parsed !== "object") return false;
+  applyRemotePlan(parsed.plan || null, parsed.inputs || null, at);
+  return true;
+}
+
+/** On sign-in: pull the cloud plan if newer, otherwise push ours if the cloud lacks it. */
+async function reconcilePlan(uid) {
+  const { db, F } = fb;
+  const snap = await F.getDoc(F.doc(db, "users", uid));
+  const remote = snap.exists() ? snap.data()?.plan : null;
+  if (applyCloudPlan(remote)) return;
+  await pushPlan(uid);
+}
+
+function schedulePlanPush() {
+  if (isApplyingRemotePlan() || !currentUser) return;
+  clearTimeout(planTimer);
+  planTimer = setTimeout(() => {
+    pushPlan(currentUser.uid).catch((e) => emit("error", { error: e?.message || "Couldn't save your plan to the cloud." }));
+  }, PUSH_DEBOUNCE_MS);
+}
+
+async function pushPlan(uid) {
+  if (!fb || !currentUser) return;
+  const at = planUpdatedAt();
+  // Nothing local, or the cloud already holds this edit or a newer one.
+  if (!at || !planStore.plan || at <= planCloudAt) return;
+  const { db, F } = fb;
+  emit("syncing");
+  await F.setDoc(
+    F.doc(db, "users", uid),
+    { plan: { json: JSON.stringify({ plan: planStore.plan, inputs: planStore.inputs }), updatedAt: at }, updatedAt: Date.now() },
+    { merge: true }
+  );
+  planCloudAt = at;
+  emit("synced");
 }
 
 // ----------------------------------------------------------------------------
